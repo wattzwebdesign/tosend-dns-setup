@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>toSend DNS Setup</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .step-indicator { transition: all 0.3s ease; }
+    .domain-list { max-height: 400px; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <div class="max-w-4xl mx-auto px-4 py-8">
+    <!-- Header -->
+    <header class="text-center mb-8">
+      <h1 class="text-3xl font-bold text-gray-900">toSend DNS Setup</h1>
+      <p class="text-gray-600 mt-2">Bulk-add toSend DNS records to your Cloudflare domains</p>
+    </header>
+
+    <!-- Progress Steps -->
+    <div class="flex justify-center mb-8">
+      <div class="flex items-center space-x-4">
+        <div id="step1-indicator" class="step-indicator flex items-center">
+          <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-semibold">1</div>
+          <span class="ml-2 font-medium text-blue-600">Connect</span>
+        </div>
+        <div class="w-12 h-0.5 bg-gray-300"></div>
+        <div id="step2-indicator" class="step-indicator flex items-center opacity-50">
+          <div class="w-8 h-8 rounded-full bg-gray-300 text-gray-600 flex items-center justify-center font-semibold">2</div>
+          <span class="ml-2 font-medium text-gray-500">Select</span>
+        </div>
+        <div class="w-12 h-0.5 bg-gray-300"></div>
+        <div id="step3-indicator" class="step-indicator flex items-center opacity-50">
+          <div class="w-8 h-8 rounded-full bg-gray-300 text-gray-600 flex items-center justify-center font-semibold">3</div>
+          <span class="ml-2 font-medium text-gray-500">Results</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- DNS Records Reference -->
+    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-8">
+      <h3 class="font-semibold text-blue-900 mb-3">DNS Records to be Added:</h3>
+      <div class="grid gap-2 text-sm">
+        <div class="flex items-start">
+          <span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded text-xs font-mono mr-2">TXT</span>
+          <span class="font-mono text-gray-700">tosend._domainkey</span>
+          <span class="text-gray-400 mx-2">→</span>
+          <span class="text-gray-600 truncate">DKIM public key</span>
+        </div>
+        <div class="flex items-start">
+          <span class="bg-purple-100 text-purple-800 px-2 py-0.5 rounded text-xs font-mono mr-2">MX</span>
+          <span class="font-mono text-gray-700">send</span>
+          <span class="text-gray-400 mx-2">→</span>
+          <span class="text-gray-600">feedback-smtp.us-east-1.amazonses.com (priority 10)</span>
+        </div>
+        <div class="flex items-start">
+          <span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded text-xs font-mono mr-2">TXT</span>
+          <span class="font-mono text-gray-700">send</span>
+          <span class="text-gray-400 mx-2">→</span>
+          <span class="text-gray-600">v=spf1 include:amazonses.com ~all</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 1: Connect -->
+    <div id="step1" class="bg-white rounded-lg shadow-sm border p-6 mb-6">
+      <h2 class="text-xl font-semibold mb-4">Step 1: Connect to Cloudflare</h2>
+      <p class="text-gray-600 mb-4">Enter your Cloudflare email and Global API Key (found in My Profile → API Tokens → Global API Key)</p>
+      <div class="space-y-3">
+        <input
+          type="email"
+          id="apiEmail"
+          placeholder="Cloudflare account email"
+          class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+        >
+        <div class="flex gap-3">
+          <input
+            type="password"
+            id="apiToken"
+            placeholder="Global API Key"
+            class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+          >
+          <button
+            id="connectBtn"
+            onclick="connect()"
+            class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition font-medium"
+          >
+            Connect
+          </button>
+        </div>
+      </div>
+      <div class="mt-3 flex items-center justify-between">
+        <label class="flex items-center cursor-pointer">
+          <input type="checkbox" id="rememberToken" class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500">
+          <span class="ml-2 text-sm text-gray-600">Remember token in this browser</span>
+        </label>
+        <button
+          id="forgetBtn"
+          onclick="forgetToken()"
+          class="text-sm text-red-600 hover:text-red-700 hidden"
+        >
+          Forget saved token
+        </button>
+      </div>
+      <div id="connectError" class="mt-3 text-red-600 hidden"></div>
+    </div>
+
+    <!-- Step 2: Select Domains -->
+    <div id="step2" class="bg-white rounded-lg shadow-sm border p-6 mb-6 hidden">
+      <h2 class="text-xl font-semibold mb-4">Step 2: Select Domains</h2>
+      <!-- Account Selector and Search -->
+      <div class="flex gap-3 mb-4">
+        <select
+          id="accountSelect"
+          onchange="filterByAccount()"
+          class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white"
+        >
+          <option value="all">All Accounts</option>
+        </select>
+        <input
+          type="text"
+          id="domainSearch"
+          placeholder="Search domains..."
+          oninput="filterDomains()"
+          class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+        >
+      </div>
+      <div class="flex justify-between items-center mb-4">
+        <div class="space-x-2">
+          <button onclick="selectFiltered()" class="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 rounded transition">Select Visible</button>
+          <button onclick="selectNone()" class="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 rounded transition">Clear All</button>
+          <button onclick="downloadDomainList()" class="px-3 py-1 text-sm bg-blue-100 hover:bg-blue-200 text-blue-700 rounded transition">Download List</button>
+        </div>
+        <div class="text-gray-600 text-sm">
+          <span id="selectedCount">0 selected</span>
+          <span id="filteredCount" class="ml-2 text-gray-400"></span>
+        </div>
+      </div>
+      <div id="domainList" class="domain-list overflow-y-auto border rounded-lg divide-y">
+        <!-- Domains populated here -->
+      </div>
+      <div class="mt-4 flex justify-between items-center">
+        <button onclick="goBack()" class="px-4 py-2 text-gray-600 hover:text-gray-800 transition">← Back</button>
+        <button
+          id="addRecordsBtn"
+          onclick="addRecords()"
+          class="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+          disabled
+        >
+          Add Records to Selected Domains
+        </button>
+      </div>
+    </div>
+
+    <!-- Step 3: Results -->
+    <div id="step3" class="bg-white rounded-lg shadow-sm border p-6 hidden">
+      <h2 class="text-xl font-semibold mb-4">Step 3: Results</h2>
+      <div id="progressSection" class="mb-4">
+        <div class="flex justify-between text-sm text-gray-600 mb-1">
+          <span>Processing domains...</span>
+          <span id="progressText">0 / 0</span>
+        </div>
+        <div class="w-full bg-gray-200 rounded-full h-2">
+          <div id="progressBar" class="bg-blue-600 h-2 rounded-full transition-all" style="width: 0%"></div>
+        </div>
+      </div>
+      <div id="resultsList" class="space-y-3 max-h-96 overflow-y-auto">
+        <!-- Results populated here -->
+      </div>
+      <div id="summarySection" class="mt-6 pt-4 border-t hidden">
+        <h3 class="font-semibold mb-2">Summary</h3>
+        <div class="grid grid-cols-3 gap-4 text-center">
+          <div class="bg-green-50 rounded-lg p-3">
+            <div id="summaryCreated" class="text-2xl font-bold text-green-600">0</div>
+            <div class="text-sm text-green-700">Created</div>
+          </div>
+          <div class="bg-yellow-50 rounded-lg p-3">
+            <div id="summarySkipped" class="text-2xl font-bold text-yellow-600">0</div>
+            <div class="text-sm text-yellow-700">Skipped</div>
+          </div>
+          <div class="bg-red-50 rounded-lg p-3">
+            <div id="summaryErrors" class="text-2xl font-bold text-red-600">0</div>
+            <div class="text-sm text-red-700">Errors</div>
+          </div>
+        </div>
+      </div>
+      <div class="mt-4">
+        <button onclick="startOver()" class="px-4 py-2 text-gray-600 hover:text-gray-800 transition">← Start Over</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // DNS Records to add
+    const DNS_RECORDS = [
+      {
+        type: 'TXT',
+        name: 'tosend._domainkey',
+        content: '"p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnW/sr9Na0EPjT8nZ1eoh0QIPLeoF+A/kXZtNDGONgN0KdOSu09iDE0CsiCs4cyOLnn5O5v5ZgC/sbpKeePKDRER/b35M0OtDRfRT3uBVL4CLgEzJx/GDMOczovK54kF49DSAAwbxBubXjoNOljlhcuzYKB5SD70MjQG0zIdveTmzANOij3U/k0Q8Y+9j9FSuMUajKhfhkS4X7cUIR8lDP6ngTIzen/pQz5POAjsD3sNvSB3nJNFqQDCzN/I/rwvSyIRlhkGuICIamUMyBCNOLEPQ1miuTDPBhDQtyZBcPumCWLOJPagWhrKYrPSHVDtZuA/W96YwX4NacditFrYy/wIDAQAB"',
+        ttl: 1,
+        checkContent: true
+      },
+      {
+        type: 'MX',
+        name: 'send',
+        content: 'feedback-smtp.us-east-1.amazonses.com',
+        priority: 10,
+        ttl: 1,
+        checkContent: false
+      },
+      {
+        type: 'TXT',
+        name: 'send',
+        content: '"v=spf1 include:amazonses.com ~all"',
+        ttl: 1,
+        checkContent: true
+      }
+    ];
+
+    const STORAGE_KEY = 'tosend_cf_token';
+    const STORAGE_KEY_EMAIL = 'tosend_cf_email';
+    let apiToken = '';
+    let apiEmail = '';
+    let zones = [];
+    let accounts = [];
+    let selectedAccount = 'all';
+    let selectedZones = new Set();
+    let searchTerm = '';
+
+    // Check for saved credentials on page load
+    function initToken() {
+      const savedToken = localStorage.getItem(STORAGE_KEY);
+      const savedEmail = localStorage.getItem(STORAGE_KEY_EMAIL);
+      if (savedToken && savedEmail) {
+        document.getElementById('apiToken').value = savedToken;
+        document.getElementById('apiEmail').value = savedEmail;
+        document.getElementById('rememberToken').checked = true;
+        document.getElementById('forgetBtn').classList.remove('hidden');
+      }
+    }
+
+    function saveToken(email, token) {
+      localStorage.setItem(STORAGE_KEY, token);
+      localStorage.setItem(STORAGE_KEY_EMAIL, email);
+      document.getElementById('forgetBtn').classList.remove('hidden');
+    }
+
+    function forgetToken() {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(STORAGE_KEY_EMAIL);
+      document.getElementById('apiToken').value = '';
+      document.getElementById('apiEmail').value = '';
+      document.getElementById('rememberToken').checked = false;
+      document.getElementById('forgetBtn').classList.add('hidden');
+    }
+
+    // Initialize on page load
+    document.addEventListener('DOMContentLoaded', initToken);
+
+    async function connect() {
+      const emailInput = document.getElementById('apiEmail');
+      const tokenInput = document.getElementById('apiToken');
+      const connectBtn = document.getElementById('connectBtn');
+      const errorDiv = document.getElementById('connectError');
+
+      apiEmail = emailInput.value.trim();
+      apiToken = tokenInput.value.trim();
+
+      if (!apiEmail) {
+        showError('Please enter your Cloudflare email');
+        return;
+      }
+      if (!apiToken) {
+        showError('Please enter your Global API Key');
+        return;
+      }
+
+      connectBtn.disabled = true;
+      connectBtn.textContent = 'Connecting...';
+      errorDiv.classList.add('hidden');
+
+      try {
+        zones = await fetchAllZones();
+        if (zones.length === 0) {
+          showError('No domains found in your Cloudflare account');
+          return;
+        }
+        // Save credentials if remember checkbox is checked
+        if (document.getElementById('rememberToken').checked) {
+          saveToken(apiEmail, apiToken);
+        }
+        showStep2();
+        // Check DNS status for each domain (in background)
+        await checkAllDnsStatus();
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        connectBtn.disabled = false;
+        connectBtn.textContent = 'Connect';
+      }
+    }
+
+    function showError(message) {
+      const errorDiv = document.getElementById('connectError');
+      errorDiv.textContent = message;
+      errorDiv.classList.remove('hidden');
+    }
+
+    async function fetchAllZones() {
+      let allZones = [];
+      let page = 1;
+      let hasMore = true;
+
+      while (hasMore) {
+        const response = await fetch('/api/zones', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: apiEmail, token: apiToken, page })
+        });
+
+        const data = await response.json();
+
+        if (!data.success) {
+          throw new Error(data.errors?.[0]?.message || 'Failed to fetch zones');
+        }
+
+        allZones = allZones.concat(data.result);
+
+        const totalPages = data.result_info?.total_pages || 1;
+        hasMore = page < totalPages;
+        page++;
+      }
+
+      return allZones;
+    }
+
+    function extractAccounts() {
+      const accountMap = new Map();
+      zones.forEach(z => {
+        if (z.account && !accountMap.has(z.account.id)) {
+          accountMap.set(z.account.id, z.account.name);
+        }
+      });
+      accounts = Array.from(accountMap, ([id, name]) => ({ id, name }));
+      accounts.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    function populateAccountDropdown() {
+      const select = document.getElementById('accountSelect');
+      select.innerHTML = '<option value="all">All Accounts (' + zones.length + ' domains)</option>';
+      accounts.forEach(acc => {
+        const count = zones.filter(z => z.account?.id === acc.id).length;
+        select.innerHTML += `<option value="${acc.id}">${acc.name} (${count})</option>`;
+      });
+    }
+
+    function filterByAccount() {
+      selectedAccount = document.getElementById('accountSelect').value;
+      renderDomainList();
+    }
+
+    function showStep2() {
+      document.getElementById('step1').classList.add('hidden');
+      document.getElementById('step2').classList.remove('hidden');
+      updateStepIndicator(2);
+      extractAccounts();
+      populateAccountDropdown();
+      renderDomainList();
+    }
+
+    async function checkDnsStatus(zone) {
+      let recordsFound = 0;
+
+      for (const record of DNS_RECORDS) {
+        try {
+          const response = await fetch('/api/dns/check', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: apiEmail,
+              token: apiToken,
+              zone_id: zone.id,
+              zone_name: zone.name,
+              type: record.type,
+              name: record.name
+              // Don't check content for status - just check if record exists by name
+            })
+          });
+          const data = await response.json();
+          if (data.exists) recordsFound++;
+        } catch (e) {
+          // Ignore errors, treat as not found
+        }
+      }
+
+      if (recordsFound === 0) return 'none';
+      if (recordsFound === DNS_RECORDS.length) return 'complete';
+      return 'partial';
+    }
+
+    async function checkAllDnsStatus() {
+      // Check in batches of 5 to avoid rate limiting
+      const batchSize = 5;
+      for (let i = 0; i < zones.length; i += batchSize) {
+        const batch = zones.slice(i, i + batchSize);
+        await Promise.all(batch.map(async (zone) => {
+          zone.dnsStatus = await checkDnsStatus(zone);
+          renderDomainList(); // Re-render to show updated status
+        }));
+      }
+    }
+
+    function getDnsStatusBadge(status) {
+      switch (status) {
+        case 'complete':
+          return '<span class="px-2 py-0.5 text-xs rounded bg-green-100 text-green-700">Records Exist</span>';
+        case 'partial':
+          return '<span class="px-2 py-0.5 text-xs rounded bg-yellow-100 text-yellow-700">Partial</span>';
+        case 'none':
+          return '<span class="px-2 py-0.5 text-xs rounded bg-gray-100 text-gray-600">Setup needed</span>';
+        default:
+          return '<span class="px-2 py-0.5 text-xs rounded bg-gray-100 text-gray-400">Checking...</span>';
+      }
+    }
+
+    function getFilteredZones() {
+      let filtered = zones;
+
+      // Filter by account
+      if (selectedAccount !== 'all') {
+        filtered = filtered.filter(z => z.account?.id === selectedAccount);
+      }
+
+      // Filter by search term
+      if (searchTerm) {
+        filtered = filtered.filter(z => z.name.toLowerCase().includes(searchTerm.toLowerCase()));
+      }
+
+      return filtered;
+    }
+
+    function renderDomainList() {
+      const container = document.getElementById('domainList');
+      const filtered = getFilteredZones();
+
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="p-4 text-center text-gray-500">No domains match your search</div>';
+      } else {
+        container.innerHTML = filtered.map(zone => `
+          <label class="flex items-center p-3 hover:bg-gray-50 cursor-pointer">
+            <input
+              type="checkbox"
+              value="${zone.id}"
+              data-name="${zone.name}"
+              onchange="toggleZone('${zone.id}')"
+              ${selectedZones.has(zone.id) ? 'checked' : ''}
+              class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
+            >
+            <span class="ml-3 flex-1 font-medium">${zone.name}</span>
+            ${getDnsStatusBadge(zone.dnsStatus)}
+          </label>
+        `).join('');
+      }
+
+      updateFilteredCount(filtered.length);
+    }
+
+    function filterDomains() {
+      searchTerm = document.getElementById('domainSearch').value;
+      renderDomainList();
+    }
+
+    function updateFilteredCount(count) {
+      const el = document.getElementById('filteredCount');
+      if (searchTerm) {
+        el.textContent = `(showing ${count} of ${zones.length})`;
+      } else {
+        el.textContent = '';
+      }
+    }
+
+    function toggleZone(zoneId) {
+      if (selectedZones.has(zoneId)) {
+        selectedZones.delete(zoneId);
+      } else {
+        selectedZones.add(zoneId);
+      }
+      updateSelectedCount();
+    }
+
+    function selectFiltered() {
+      // Add only visible/filtered domains to selection
+      getFilteredZones().forEach(z => selectedZones.add(z.id));
+      document.querySelectorAll('#domainList input[type="checkbox"]').forEach(cb => cb.checked = true);
+      updateSelectedCount();
+    }
+
+    function selectNone() {
+      // Clear ALL selections (not just visible)
+      selectedZones.clear();
+      document.querySelectorAll('#domainList input[type="checkbox"]').forEach(cb => cb.checked = false);
+      updateSelectedCount();
+    }
+
+    function downloadDomainList() {
+      const domainNames = zones.map(z => z.name).join('\n');
+      const blob = new Blob([domainNames], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'domains.txt';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function updateSelectedCount() {
+      document.getElementById('selectedCount').textContent = `${selectedZones.size} selected`;
+      document.getElementById('addRecordsBtn').disabled = selectedZones.size === 0;
+    }
+
+    function goBack() {
+      document.getElementById('step2').classList.add('hidden');
+      document.getElementById('step1').classList.remove('hidden');
+      updateStepIndicator(1);
+    }
+
+    function updateStepIndicator(activeStep) {
+      for (let i = 1; i <= 3; i++) {
+        const indicator = document.getElementById(`step${i}-indicator`);
+        const circle = indicator.querySelector('div');
+        const text = indicator.querySelector('span');
+
+        if (i < activeStep) {
+          indicator.classList.remove('opacity-50');
+          circle.className = 'w-8 h-8 rounded-full bg-green-600 text-white flex items-center justify-center font-semibold';
+          text.className = 'ml-2 font-medium text-green-600';
+        } else if (i === activeStep) {
+          indicator.classList.remove('opacity-50');
+          circle.className = 'w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-semibold';
+          text.className = 'ml-2 font-medium text-blue-600';
+        } else {
+          indicator.classList.add('opacity-50');
+          circle.className = 'w-8 h-8 rounded-full bg-gray-300 text-gray-600 flex items-center justify-center font-semibold';
+          text.className = 'ml-2 font-medium text-gray-500';
+        }
+      }
+    }
+
+    async function addRecords() {
+      document.getElementById('step2').classList.add('hidden');
+      document.getElementById('step3').classList.remove('hidden');
+      updateStepIndicator(3);
+
+      const selectedZonesList = zones.filter(z => selectedZones.has(z.id));
+      const resultsList = document.getElementById('resultsList');
+      resultsList.innerHTML = '';
+
+      let totalCreated = 0;
+      let totalSkipped = 0;
+      let totalErrors = 0;
+
+      for (let i = 0; i < selectedZonesList.length; i++) {
+        const zone = selectedZonesList[i];
+        updateProgress(i, selectedZonesList.length);
+
+        const domainResult = document.createElement('div');
+        domainResult.className = 'border rounded-lg p-3';
+        domainResult.innerHTML = `
+          <div class="font-medium mb-2">${zone.name}</div>
+          <div class="space-y-1 text-sm" id="domain-${zone.id}">
+            <div class="text-gray-400">Processing...</div>
+          </div>
+        `;
+        resultsList.appendChild(domainResult);
+        resultsList.scrollTop = resultsList.scrollHeight;
+
+        const recordResults = [];
+
+        for (const record of DNS_RECORDS) {
+          const result = await processRecord(zone, record);
+          recordResults.push(result);
+
+          if (result.status === 'created') totalCreated++;
+          else if (result.status === 'skipped') totalSkipped++;
+          else totalErrors++;
+        }
+
+        document.getElementById(`domain-${zone.id}`).innerHTML = recordResults.map(r => `
+          <div class="flex items-center">
+            <span class="${getStatusColor(r.status)} w-2 h-2 rounded-full mr-2"></span>
+            <span class="font-mono text-xs bg-gray-100 px-1 rounded mr-2">${r.type}</span>
+            <span class="flex-1">${r.name}</span>
+            <span class="${getStatusTextColor(r.status)} text-xs">${r.message}</span>
+          </div>
+        `).join('');
+      }
+
+      updateProgress(selectedZonesList.length, selectedZonesList.length);
+      showSummary(totalCreated, totalSkipped, totalErrors);
+    }
+
+    async function processRecord(zone, record) {
+      try {
+        // Check if record exists
+        const checkResponse = await fetch('/api/dns/check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: apiEmail,
+            token: apiToken,
+            zone_id: zone.id,
+            zone_name: zone.name,
+            type: record.type,
+            name: record.name,
+            content: record.checkContent ? record.content : undefined
+          })
+        });
+
+        const checkData = await checkResponse.json();
+
+        if (checkData.exists) {
+          return { type: record.type, name: record.name, status: 'skipped', message: 'Already exists' };
+        }
+
+        // Create record
+        const createBody = {
+          email: apiEmail,
+          token: apiToken,
+          zone_id: zone.id,
+          record: {
+            type: record.type,
+            name: record.name,
+            content: record.content,
+            ttl: record.ttl
+          }
+        };
+
+        if (record.priority !== undefined) {
+          createBody.record.priority = record.priority;
+        }
+
+        const createResponse = await fetch('/api/dns/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(createBody)
+        });
+
+        const createData = await createResponse.json();
+
+        if (createData.success) {
+          return { type: record.type, name: record.name, status: 'created', message: 'Created' };
+        } else {
+          return { type: record.type, name: record.name, status: 'error', message: createData.errors?.[0]?.message || 'Failed' };
+        }
+      } catch (err) {
+        return { type: record.type, name: record.name, status: 'error', message: err.message };
+      }
+    }
+
+    function getStatusColor(status) {
+      switch (status) {
+        case 'created': return 'bg-green-500';
+        case 'skipped': return 'bg-yellow-500';
+        case 'error': return 'bg-red-500';
+        default: return 'bg-gray-500';
+      }
+    }
+
+    function getStatusTextColor(status) {
+      switch (status) {
+        case 'created': return 'text-green-600';
+        case 'skipped': return 'text-yellow-600';
+        case 'error': return 'text-red-600';
+        default: return 'text-gray-600';
+      }
+    }
+
+    function updateProgress(current, total) {
+      const percent = total > 0 ? (current / total) * 100 : 0;
+      document.getElementById('progressBar').style.width = `${percent}%`;
+      document.getElementById('progressText').textContent = `${current} / ${total}`;
+    }
+
+    function showSummary(created, skipped, errors) {
+      document.getElementById('summaryCreated').textContent = created;
+      document.getElementById('summarySkipped').textContent = skipped;
+      document.getElementById('summaryErrors').textContent = errors;
+      document.getElementById('summarySection').classList.remove('hidden');
+      document.getElementById('progressSection').classList.add('hidden');
+    }
+
+    function startOver() {
+      apiEmail = '';
+      apiToken = '';
+      zones = [];
+      accounts = [];
+      selectedAccount = 'all';
+      selectedZones.clear();
+      searchTerm = '';
+      document.getElementById('apiEmail').value = '';
+      document.getElementById('apiToken').value = '';
+      document.getElementById('domainSearch').value = '';
+      document.getElementById('accountSelect').innerHTML = '<option value="all">All Accounts</option>';
+      document.getElementById('step3').classList.add('hidden');
+      document.getElementById('step1').classList.remove('hidden');
+      document.getElementById('summarySection').classList.add('hidden');
+      document.getElementById('progressSection').classList.remove('hidden');
+      updateStepIndicator(1);
+    }
+  </script>
+</body>
+</html>
